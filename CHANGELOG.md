@@ -2,6 +2,14 @@
 
 Seluruh perubahan penting pada proyek **ViBrowse** dicatat di dokumen ini.
 
+## [V1.2.6] — Full URL Real-Time di Address Bar (SPA & History API Sync)
+
+### Perbaikan
+- **Sinkronisasi Full URL Real-Time di Navbar**: Menambahkan listener native `SourceChangedEventHandler` (Windows WebView2) dan `connect_uri_notify` (Linux WebKitGTK) agar address bar selalu menampilkan full URL (path, query string, hash, redirect, serta navigasi SPA `pushState`/`replaceState`) secara real-time di semua situs.
+- **Peningkatan UI/UX Omnibox**: Menambahkan tooltip full URL pada address bar, reset scroll horizontal ke awal URL saat tidak fokus, pemulihan full URL saat menekan `Escape`, serta perbaikan flex `min-width: 0` agar lebar address bar maksimal.
+
+---
+
 ## [V1.2.5] — Hotfix `yt-dlp` Non-UTF-8 Broken Pipe & Network Retry
 
 ### Perbaikan Bug

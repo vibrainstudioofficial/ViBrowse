@@ -407,6 +407,7 @@ html, body, #app {
   display: flex;
   align-items: center;
   gap: 4px;
+  flex-shrink: 0;
 }
 
 .icon-btn {
@@ -486,6 +487,7 @@ html, body, #app {
 /* ---- OMNIBOX ---- */
 #omnibox-wrap {
   flex: 1;
+  min-width: 0;
   height: 32px;
   display: flex;
   align-items: center;
@@ -509,6 +511,8 @@ html, body, #app {
 
 #omnibox {
   flex: 1;
+  min-width: 0;
+  width: 100%;
   height: 100%;
   border: none;
   outline: none;

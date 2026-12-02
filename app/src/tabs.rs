@@ -555,7 +555,7 @@ fn spawn_tab_webview(
     attach_windows_webview_hooks(app, &label, tab_id);
 
     #[cfg(target_os = "linux")]
-    attach_linux_webview_hooks(app, &label);
+    attach_linux_webview_hooks(app, &label, tab_id);
 
     if let Some(tab) = state.inner.lock().unwrap().tab_mut(tab_id) {
         tab.has_webview = true;
@@ -566,13 +566,68 @@ fn spawn_tab_webview(
     Ok(())
 }
 
+fn update_tab_url_from_webview(app: &AppHandle, tab_id: &str, new_url: String) {
+    let trimmed = new_url.trim();
+    if trimmed.is_empty()
+        || trimmed == "about:blank"
+        || trimmed.starts_with("vibrowse-dl://")
+    {
+        return;
+    }
+    if let Some(state) = app.try_state::<AppState>() {
+        let mut changed = false;
+        let mut hist_pair: Option<(String, String)> = None;
+        {
+            let mut inner = state.inner.lock().unwrap();
+            if let Some(tab) = inner.tab_mut(tab_id) {
+                if tab.url != trimmed {
+                    tab.url = trimmed.to_string();
+                    changed = true;
+                    if is_video_platform_url(trimmed)
+                        && !tab.detected_media.iter().any(|m| m.url == trimmed)
+                    {
+                        tab.detected_media.insert(
+                            0,
+                            DetectedMedia {
+                                url: trimmed.to_string(),
+                                filename: tab.title.clone(),
+                                kind: "platform".to_string(),
+                            },
+                        );
+                        if tab.detected_media.len() > 20 {
+                            tab.detected_media.truncate(20);
+                        }
+                    }
+                    if !tab.is_incognito
+                        && (trimmed.starts_with("http://") || trimmed.starts_with("https://"))
+                    {
+                        let title = if tab.title == "New Tab" || tab.title.is_empty() {
+                            extract_host(trimmed).unwrap_or_else(|| trimmed.to_string())
+                        } else {
+                            tab.title.clone()
+                        };
+                        hist_pair = Some((title, trimmed.to_string()));
+                    }
+                }
+            }
+        }
+        if let Some((title, url)) = hist_pair {
+            state.storage.record_history(&title, &url);
+        }
+        if changed {
+            emit_state(app);
+        }
+    }
+}
+
 #[cfg(target_os = "windows")]
 fn attach_windows_webview_hooks(app: &AppHandle, label: &str, tab_id: &str) {
     use webview2_com::Microsoft::Web::WebView2::Win32::{
         ICoreWebView2_2, COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL,
     };
     use webview2_com::{
-        take_pwstr, ContainsFullScreenElementChangedEventHandler, WebResourceRequestedEventHandler,
+        take_pwstr, ContainsFullScreenElementChangedEventHandler, SourceChangedEventHandler,
+        WebResourceRequestedEventHandler,
     };
     use windows_core::{w, Interface, BOOL, PWSTR};
 
@@ -586,6 +641,24 @@ fn attach_windows_webview_hooks(app: &AppHandle, label: &str, tab_id: &str) {
         let Ok(core) = platform_wv.controller().CoreWebView2() else {
             return;
         };
+
+        // 0. SourceChanged -> keep navbar synced with full URL (including SPA pushState/replaceState/hash)
+        let mut src_token: i64 = 0;
+        let src_handler = SourceChangedEventHandler::create(Box::new({
+            let app = app.clone();
+            let id = id.clone();
+            move |core_opt, _| {
+                if let Some(core) = core_opt {
+                    let mut uri = PWSTR::null();
+                    if core.Source(&mut uri).is_ok() && !uri.is_null() {
+                        let full_url = take_pwstr(uri);
+                        update_tab_url_from_webview(&app, &id, full_url);
+                    }
+                }
+                Ok(())
+            }
+        }));
+        let _ = core.add_SourceChanged(&src_handler, &mut src_token);
 
         // 1. HTML5 Video Fullscreen -> true monitor fullscreen
         let mut fs_token: i64 = 0;
@@ -699,16 +772,24 @@ fn attach_windows_webview_hooks(app: &AppHandle, label: &str, tab_id: &str) {
 }
 
 #[cfg(target_os = "linux")]
-fn attach_linux_webview_hooks(app: &AppHandle, label: &str) {
+fn attach_linux_webview_hooks(app: &AppHandle, label: &str, tab_id: &str) {
     use webkit2gtk::WebViewExt;
 
     let Some(wv) = app.get_webview(label) else {
         return;
     };
     let app = app.clone();
+    let id = tab_id.to_string();
 
     let _ = wv.with_webview(move |platform_wv| {
         let gtk_wv = platform_wv.inner();
+        let app_uri = app.clone();
+        let id_uri = id.clone();
+        gtk_wv.connect_uri_notify(move |wv| {
+            if let Some(uri) = wv.uri() {
+                update_tab_url_from_webview(&app_uri, &id_uri, uri.to_string());
+            }
+        });
         let app_enter = app.clone();
         gtk_wv.connect_enter_fullscreen(move |_| {
             set_fullscreen_mode(&app_enter, true);

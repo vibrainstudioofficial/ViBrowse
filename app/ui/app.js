@@ -180,7 +180,10 @@ function renderToolbar() {
 
   $('nav-toolbar').classList.toggle('incognito-mode', Boolean(tab && tab.is_incognito));
   if (document.activeElement !== omnibox) {
-    omnibox.value = !tab || tab.url === NEWTAB_URL ? '' : tab.url;
+    const fullUrl = !tab || tab.url === NEWTAB_URL ? '' : tab.url;
+    omnibox.value = fullUrl;
+    omnibox.title = fullUrl;
+    omnibox.scrollLeft = 0;
   }
 
   secBadge.className = 'security-badge';
@@ -822,7 +825,7 @@ function renderSettingsPanel(body) {
             ? state.available_update.has_update
               ? `Versi baru ${escapeHtml(state.available_update.latest_version)} tersedia!`
               : `ViBrowse ${escapeHtml(state.available_update.current_version)} sudah versi terbaru.`
-            : 'Versi terpasang: V1.2.5'
+            : 'Versi terpasang: V1.2.6'
       }</div>
       <div class="panel-row">
         <button id="btn-settings-check-update" class="btn" style="flex:1;">Cek Update</button>
@@ -1135,11 +1138,18 @@ omnibox.addEventListener('keydown', (e) => {
     omnibox.blur();
   } else if (e.key === 'Escape') {
     dropdown.classList.add('hidden');
+    const tab = activeTab();
+    const fullUrl = !tab || tab.url === NEWTAB_URL ? '' : tab.url;
+    omnibox.value = fullUrl;
+    omnibox.title = fullUrl;
     omnibox.blur();
   }
 });
 omnibox.addEventListener('focus', () => omnibox.select());
-omnibox.addEventListener('blur', () => setTimeout(() => dropdown.classList.add('hidden'), 160));
+omnibox.addEventListener('blur', () => {
+  omnibox.scrollLeft = 0;
+  setTimeout(() => dropdown.classList.add('hidden'), 160);
+});
 
 omnibox.addEventListener('input', async () => {
   const query = omnibox.value.trim();
