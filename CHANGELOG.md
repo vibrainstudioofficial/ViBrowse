@@ -2,6 +2,15 @@
 
 Seluruh perubahan penting pada proyek **ViBrowse** dicatat di dokumen ini.
 
+## [V1.2.7] — Fix Download YouTube ke MP3 (Konversi FFmpeg, Metadata ID3 & Path Final)
+
+### Perbaikan Bug
+- **Konversi Nyata YouTube ke MP3**: Menambahkan ekstraksi & konversi audio `-x --audio-format mp3 --audio-quality 0 --embed-metadata` + `--ffmpeg-location` ketika `ffmpeg` tersedia (deteksi `bin/` lokal & `PATH`), dengan fallback otomatis ke `M4A` jika `ffmpeg` tidak terpasang.
+- **Fix Fallback Retry Mengunduh Video**: Memastikan percobaan ulang (`attempt == 1`) pada mode audio tetap mengunduh stream audio (bukan `best/b` video penuh).
+- **Fix Path File MP3 Final (`Buka File` / `Buka Folder`)**: Mem-parsing output `[ExtractAudio] Destination:` dan fallback `.with_extension("mp3")` agar `filename` dan `save_path` di Download Manager selalu menunjuk ke file `.mp3` hasil konversi.
+
+---
+
 ## [V1.2.6] — Full URL Real-Time di Address Bar (SPA & History API Sync)
 
 ### Perbaikan

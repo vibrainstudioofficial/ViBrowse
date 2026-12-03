@@ -434,7 +434,7 @@ impl AdBlocker {
 
     async fn sync_filters_inner(&self) -> Result<AdblockStatusDto, String> {
         let client = reqwest::Client::builder()
-            .user_agent("ViBrowse/1.2.6 (adblock-rust)")
+            .user_agent("ViBrowse/1.2.7 (adblock-rust)")
             .timeout(Duration::from_secs(25))
             .build()
             .map_err(|e| format!("HTTP client error: {}", e))?;
@@ -1056,7 +1056,7 @@ pub fn build_tab_init_script(
             <button class="vb-opt" data-q="1080p"><span>Full HD 1080p</span><span class="vb-tag">MP4</span></button>
             <button class="vb-opt" data-q="720p"><span>HD 720p</span><span class="vb-tag">MP4</span></button>
             <button class="vb-opt" data-q="480p"><span>SD 480p</span><span class="vb-tag">MP4</span></button>
-            <button class="vb-opt" data-q="audio"><span>Audio Only</span><span class="vb-tag">M4A</span></button>
+            <button class="vb-opt" data-q="audio"><span>Audio Only</span><span class="vb-tag">MP3</span></button>
           </div>
         </div>
       `;

@@ -120,6 +120,14 @@ fn ytdlp_bin_name() -> &'static str {
     }
 }
 
+fn ffmpeg_bin_name() -> &'static str {
+    if cfg!(target_os = "windows") {
+        "ffmpeg.exe"
+    } else {
+        "ffmpeg"
+    }
+}
+
 fn update_task(
     tasks: &Arc<Mutex<Vec<DownloadTaskDto>>>,
     id: &str,
@@ -253,6 +261,14 @@ impl DownloadManager {
         Self::resolve_binary_in_path("yt-dlp")
     }
 
+    pub fn resolve_ffmpeg_path(&self) -> Option<PathBuf> {
+        let local = self.bin_dir.join(ffmpeg_bin_name());
+        if local.exists() {
+            return Some(local);
+        }
+        Self::resolve_binary_in_path("ffmpeg")
+    }
+
     pub fn engine_status(&self) -> EngineStatusDto {
         EngineStatusDto {
             ytdlp_installed: self.resolve_ytdlp_path().is_some(),
@@ -367,7 +383,9 @@ impl DownloadManager {
         }
 
         let id = short_id();
-        let has_ffmpeg = Self::resolve_binary_in_path("ffmpeg").is_some();
+        let ffmpeg_path = self.resolve_ffmpeg_path();
+        let has_ffmpeg = ffmpeg_path.is_some();
+        let is_audio = matches!(quality.as_str(), "audio" | "mp3");
         let (quality_label, format_spec) = match quality.as_str() {
             "1080p" => (
                 "1080p MP4",
@@ -393,7 +411,18 @@ impl DownloadManager {
                     "b[height<=480][ext=mp4]/b[height<=480]/b[ext=mp4]/b"
                 },
             ),
-            "audio" => ("Audio (M4A)", "ba[ext=m4a]/ba/b"),
+            "audio" | "mp3" => (
+                if has_ffmpeg {
+                    "Audio (MP3)"
+                } else {
+                    "Audio (M4A)"
+                },
+                if has_ffmpeg {
+                    "ba/b"
+                } else {
+                    "ba[ext=m4a]/ba/b"
+                },
+            ),
             _ => (
                 "Best Quality MP4",
                 if has_ffmpeg {
@@ -495,10 +524,32 @@ impl DownloadManager {
                     "-f".into(),
                     if attempt == 0 {
                         format_str.clone()
+                    } else if is_audio {
+                        if has_ffmpeg {
+                            "ba/b".into()
+                        } else {
+                            "ba[ext=m4a]/ba/b".into()
+                        }
                     } else {
                         "best/b".into()
                     },
                 ];
+                if let Some(ref ff) = ffmpeg_path {
+                    if let Some(ff_dir) = ff.parent() {
+                        args.push("--ffmpeg-location".into());
+                        args.push(ff_dir.to_string_lossy().to_string());
+                    }
+                }
+                if is_audio && has_ffmpeg {
+                    args.extend([
+                        "-x".into(),
+                        "--audio-format".into(),
+                        "mp3".into(),
+                        "--audio-quality".into(),
+                        "0".into(),
+                        "--embed-metadata".into(),
+                    ]);
+                }
                 if attempt == 0 {
                     if Self::resolve_binary_in_path("deno").is_some() {
                         args.extend([
@@ -533,7 +584,7 @@ impl DownloadManager {
                         "youtube:player_client=android_vr,ios,tv_simply,web".into(),
                     ]);
                 }
-                if has_ffmpeg && quality != "audio" && attempt == 0 {
+                if has_ffmpeg && !is_audio && attempt == 0 {
                     args.push("--merge-output-format".into());
                     args.push("mp4".into());
                 }
@@ -642,8 +693,13 @@ impl DownloadManager {
                         }
                         let trimmed = line.trim();
                         let dest_opt = trimmed
-                            .strip_prefix("[download] Destination: ")
+                            .strip_prefix("[ExtractAudio] Destination: ")
                             .map(|s| s.trim())
+                            .or_else(|| {
+                                trimmed
+                                    .strip_prefix("[download] Destination: ")
+                                    .map(|s| s.trim())
+                            })
                             .or_else(|| {
                                 trimmed
                                     .strip_prefix("[Merger] Merging formats into \"")
@@ -655,10 +711,15 @@ impl DownloadManager {
                                     .and_then(|s| s.strip_suffix(" has already been downloaded"))
                             });
                         if let Some(dest_str) = dest_opt {
+                            let fallback_name = if is_audio {
+                                if has_ffmpeg { "audio.mp3" } else { "audio.m4a" }
+                            } else {
+                                "video.mp4"
+                            };
                             let fname = PathBuf::from(dest_str)
                                 .file_name()
                                 .and_then(|n| n.to_str())
-                                .unwrap_or("video.mp4")
+                                .unwrap_or(fallback_name)
                                 .to_string();
                             update_task(&tasks, &task_id, |t| {
                                 t.filename = fname;
@@ -721,6 +782,18 @@ impl DownloadManager {
 
             if succeeded {
                 update_task(&tasks, &task_id, |t| {
+                    if is_audio && has_ffmpeg {
+                        let cur_path = PathBuf::from(&t.save_path);
+                        if !cur_path.exists() {
+                            let mp3_path = cur_path.with_extension("mp3");
+                            if mp3_path.exists() {
+                                if let Some(fname) = mp3_path.file_name().and_then(|n| n.to_str()) {
+                                    t.filename = fname.to_string();
+                                }
+                                t.save_path = mp3_path.to_string_lossy().to_string();
+                            }
+                        }
+                    }
                     t.status = TaskStatus::Completed;
                     if t.total_bytes > 0 {
                         t.downloaded_bytes = t.total_bytes;
