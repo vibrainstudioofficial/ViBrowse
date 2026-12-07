@@ -210,12 +210,25 @@ const SAFE_POPUP_HOSTS: &[&str] = &[
     "github.com",
     "login.microsoftonline.com",
     "login.live.com",
+    "account.live.com",
     "appleid.apple.com",
+    "idmsa.apple.com",
     "discord.com",
     "oauth.telegram.org",
+    "linkedin.com",
+    "facebook.com",
+    "x.com",
+    "twitter.com",
+    "auth0.com",
+    "okta.com",
+    "oktapreview.com",
+    "slack.com",
+    "id.atlassian.com",
+    "login.yahoo.com",
+    "login.salesforce.com",
 ];
 
-/// Auth & Google Workspace hosts whose subresources must never be broken by aggressive rules.
+/// Auth, SSO, captcha, & Google Workspace hosts whose subresources must never be broken by aggressive rules.
 const PROTECTED_AUTH_HOSTS: &[&str] = &[
     "accounts.google.com",
     "accounts.youtube.com",
@@ -245,7 +258,62 @@ const PROTECTED_AUTH_HOSTS: &[&str] = &[
     "googleusercontent.com",
     "login.microsoftonline.com",
     "login.live.com",
+    "account.live.com",
     "appleid.apple.com",
+    "idmsa.apple.com",
+    "auth0.com",
+    "okta.com",
+    "oktapreview.com",
+    "oktacdn.com",
+    "id.atlassian.com",
+    "login.yahoo.com",
+    // Captcha & anti-bot verification providers (required for LinkedIn, Cloudflare, etc.)
+    "arkoselabs.com",
+    "funcaptcha.com",
+    "recaptcha.net",
+    "hcaptcha.com",
+    "challenges.cloudflare.com",
+    "turnstile.cloudflare.com",
+    "captcha-delivery.com",
+    "geetest.com",
+    // LinkedIn core static/media CDN
+    "static.licdn.com",
+    "media.licdn.com",
+];
+
+/// Subdomain prefixes strongly indicative of auth/SSO/login endpoints.
+const AUTH_HOST_PREFIXES: &[&str] = &[
+    "accounts.",
+    "account.",
+    "auth.",
+    "login.",
+    "signin.",
+    "sso.",
+    "oauth.",
+    "id.",
+    "idp.",
+    "identity.",
+];
+
+/// URL path fragments strongly indicative of login, OAuth, SSO, or security checkpoint flows.
+const AUTH_PATH_PATTERNS: &[&str] = &[
+    "/oauth",
+    "/authorize",
+    "/signin",
+    "/sign-in",
+    "/login",
+    "/log-in",
+    "/sso",
+    "/saml",
+    "/checkpoint",
+    "/uas/login",
+    "/uas/consumer-email-challenge",
+    "/gsi/",
+    "/openid",
+    "/connect/authorize",
+    "/auth/",
+    "/v2/authorize",
+    "/challenge",
 ];
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -286,6 +354,34 @@ fn is_protected_auth_host(host: &str) -> bool {
     PROTECTED_AUTH_HOSTS
         .iter()
         .any(|safe| host == *safe || host.ends_with(&format!(".{}", safe)))
+}
+
+/// Detects whether a URL belongs to a login, OAuth, SSO, or security checkpoint flow.
+pub fn is_auth_or_oauth_url(raw_url: &str) -> bool {
+    let lower = raw_url.to_lowercase();
+    if let Some(host) = extract_host(&lower) {
+        if is_protected_auth_host(&host)
+            || AUTH_HOST_PREFIXES.iter().any(|p| host.starts_with(p))
+        {
+            return true;
+        }
+    }
+    if let Ok(parsed) = url::Url::parse(&lower) {
+        let path = parsed.path();
+        if AUTH_PATH_PATTERNS.iter().any(|p| path.contains(p)) {
+            return true;
+        }
+        if let Some(q) = parsed.query() {
+            if q.contains("client_id=")
+                || q.contains("redirect_uri=")
+                || q.contains("response_type=")
+                || q.contains("oauth")
+            {
+                return true;
+            }
+        }
+    }
+    false
 }
 
 fn build_builtin_abp_rules() -> String {
@@ -434,7 +530,7 @@ impl AdBlocker {
 
     async fn sync_filters_inner(&self) -> Result<AdblockStatusDto, String> {
         let client = reqwest::Client::builder()
-            .user_agent("ViBrowse/1.2.7 (adblock-rust)")
+            .user_agent("ViBrowse/1.2.8 (adblock-rust)")
             .timeout(Duration::from_secs(25))
             .build()
             .map_err(|e| format!("HTTP client error: {}", e))?;
@@ -537,6 +633,10 @@ impl AdBlocker {
         if !adblock_enabled {
             return false;
         }
+        // Never interfere with login, OAuth, SSO, or security checkpoint pages
+        if is_auth_or_oauth_url(source_url) || is_auth_or_oauth_url(raw_url) {
+            return false;
+        }
         let page_host = extract_host(source_url).unwrap_or_default();
         if !page_host.is_empty()
             && (self.is_allowlisted(&page_host) || is_protected_auth_host(&page_host))
@@ -550,10 +650,24 @@ impl AdBlocker {
             return false;
         }
 
-        // Fast-path check on built-in domains & patterns
+        // Fast-path check on built-in ad/tracker domains & explicit ad URL patterns
         if self.matches_blocked_host(&req_host) || Self::matches_url_pattern(raw_url) {
             self.blocked_count.fetch_add(1, Ordering::Relaxed);
             return true;
+        }
+
+        // Avoid breaking modern SPAs (LinkedIn, banking, SaaS, etc.): never let community
+        // EasyPrivacy rules block first-party core application requests (script, stylesheet,
+        // fetch, xhr, font, websocket). Explicit ad patterns above still apply.
+        let is_same_site =
+            !page_host.is_empty() && root_domain(&page_host) == root_domain(&req_host);
+        if is_same_site
+            && matches!(
+                resource_type,
+                "script" | "stylesheet" | "xmlhttprequest" | "fetch" | "font" | "websocket"
+            )
+        {
+            return false;
         }
 
         // Full Brave adblock-rust check (EasyList + EasyPrivacy + ABPindo + Peter Lowe)
@@ -586,6 +700,9 @@ impl AdBlocker {
             return None;
         }
         if !page_url.starts_with("http://") && !page_url.starts_with("https://") {
+            return None;
+        }
+        if is_auth_or_oauth_url(page_url) {
             return None;
         }
         let host = extract_host(page_url)?;
@@ -641,6 +758,7 @@ impl AdBlocker {
         if SAFE_POPUP_HOSTS
             .iter()
             .any(|safe| target_host == *safe || target_host.ends_with(&format!(".{}", safe)))
+            || is_auth_or_oauth_url(target_url)
         {
             return false;
         }
@@ -735,8 +853,9 @@ pub fn build_tab_init_script(
   }}
 
   const IS_WORKSPACE_HOST = /(^|\.)(drive|docs|sheets|slides|forms|calendar|mail|meet|accounts|myaccount)\.google\.com$/i.test(location.hostname);
+  const IS_AUTH_PAGE = /\/(oauth|authorize|signin|sign-in|login|log-in|sso|saml|checkpoint|uas\/login|gsi\/|auth\/)/i.test(location.pathname);
 
-  if (ADBLOCK_ON && !IS_WORKSPACE_HOST) {{
+  if (ADBLOCK_ON && !IS_WORKSPACE_HOST && !IS_AUTH_PAGE) {{
     const origFetch = window.fetch;
     if (origFetch) {{
       window.fetch = function(input) {{
@@ -748,48 +867,50 @@ pub fn build_tab_init_script(
       }};
     }}
 
-    const origOpen = XMLHttpRequest.prototype.open;
-    XMLHttpRequest.prototype.open = function(method, url) {{
-      if (url && isBlockedHost(String(url))) {{
-        return origOpen.call(this, method, 'data:text/plain,');
-      }}
-      return origOpen.apply(this, arguments);
+    const injectAdblockCss = () => {{
+      if (document.getElementById('vibrowse-adblock-css')) return;
+      const target = document.head || document.documentElement;
+      if (!target) return;
+      const style = document.createElement('style');
+      style.id = 'vibrowse-adblock-css';
+      style.textContent = `
+        ins.adsbygoogle,
+        iframe[src*="doubleclick.net"],
+        iframe[src*="googlesyndication.com"],
+        iframe[src*="adsterra"],
+        iframe[src*="exoclick"],
+        iframe[src*="juicyads"],
+        iframe[src*="popads"],
+        iframe[id^="google_ads_iframe"],
+        div[id^="div-gpt-ad"],
+        .ad-container, .ad-banner, .ad-slot, .sponsored-ad,
+        .floating-ads, .sticky-ads, .banner-ads, .iklan, .ads-box,
+        #taboola-below-article-thumbnails, .OUTBRAIN,
+        ytd-ad-slot-renderer,
+        ytd-in-feed-ad-layout-renderer,
+        ytd-banner-promo-renderer,
+        ytd-promoted-sparkles-web-renderer,
+        ytd-display-ad-renderer,
+        ytd-companion-slot-renderer,
+        ytd-action-companion-ad-renderer,
+        ytd-player-legacy-desktop-watch-ads-renderer,
+        ytd-enforcement-message-view-model,
+        #masthead-ad, #player-ads,
+        .ytp-ad-module, .ytp-ad-overlay-container, .ytp-ad-text-overlay {{
+          display: none !important;
+          visibility: hidden !important;
+          height: 0 !important;
+          min-height: 0 !important;
+          pointer-events: none !important;
+        }}
+      `;
+      target.appendChild(style);
     }};
-
-    const style = document.createElement('style');
-    style.id = 'vibrowse-adblock-css';
-    style.textContent = `
-      ins.adsbygoogle,
-      iframe[src*="doubleclick.net"],
-      iframe[src*="googlesyndication.com"],
-      iframe[src*="adsterra"],
-      iframe[src*="exoclick"],
-      iframe[src*="juicyads"],
-      iframe[src*="popads"],
-      iframe[id^="google_ads_iframe"],
-      div[id^="div-gpt-ad"],
-      .ad-container, .ad-banner, .ad-slot, .sponsored-ad,
-      .floating-ads, .sticky-ads, .banner-ads, .iklan, .ads-box,
-      #taboola-below-article-thumbnails, .OUTBRAIN,
-      ytd-ad-slot-renderer,
-      ytd-in-feed-ad-layout-renderer,
-      ytd-banner-promo-renderer,
-      ytd-promoted-sparkles-web-renderer,
-      ytd-display-ad-renderer,
-      ytd-companion-slot-renderer,
-      ytd-action-companion-ad-renderer,
-      ytd-player-legacy-desktop-watch-ads-renderer,
-      ytd-enforcement-message-view-model,
-      #masthead-ad, #player-ads,
-      .ytp-ad-module, .ytp-ad-overlay-container, .ytp-ad-text-overlay {{
-        display: none !important;
-        visibility: hidden !important;
-        height: 0 !important;
-        min-height: 0 !important;
-        pointer-events: none !important;
-      }}
-    `;
-    (document.head || document.documentElement).appendChild(style);
+    if (document.head || document.documentElement) {{
+      injectAdblockCss();
+    }} else {{
+      document.addEventListener('DOMContentLoaded', injectAdblockCss, {{ once: true }});
+    }}
 
     // ---- YOUTUBE AD-STRIPPER & AUTO-SKIPPER ----
     if (/(^|\.)youtube\.com$/i.test(location.hostname)) {{

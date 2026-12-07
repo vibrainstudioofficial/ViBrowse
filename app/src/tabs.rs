@@ -1,4 +1,4 @@
-use crate::adblock::build_tab_init_script;
+use crate::adblock::{build_tab_init_script, is_auth_or_oauth_url};
 #[cfg(target_os = "windows")]
 use crate::downloader::sniff_media_url;
 use crate::downloader::{is_video_platform_url, DetectedMedia};
@@ -503,7 +503,7 @@ fn spawn_tab_webview(
         .on_new_window({
             let app = app.clone();
             let id = tab_id.to_string();
-            move |new_url, _features| {
+            move |new_url, features| {
                 let url_s = new_url.to_string();
                 if url_s.starts_with("vibrowse-dl://") {
                     handle_vibrowse_dl_url(&app, &id, &new_url);
@@ -534,6 +534,12 @@ fn spawn_tab_webview(
                         emit_state(&app);
                         return NewWindowResponse::Deny;
                     }
+                }
+                // Preserve window.opener for OAuth / SSO / login popups and sized JS dialogs
+                // so postMessage callbacks (e.g. Sign in with Google/Apple on LinkedIn) work.
+                let is_dialog_popup = features.size().is_some() || features.position().is_some();
+                if is_auth_or_oauth_url(&url_s) || is_dialog_popup {
+                    return NewWindowResponse::Allow;
                 }
                 let app = app.clone();
                 tauri::async_runtime::spawn(async move {
@@ -726,10 +732,25 @@ fn attach_windows_webview_hooks(app: &AppHandle, label: &str, tab_id: &str) {
                     "GET".to_string()
                 };
                 if let Some(state) = app.try_state::<AppState>() {
+                    let mut live_src_pwstr = PWSTR::null();
+                    let live_page_url =
+                        if core.Source(&mut live_src_pwstr).is_ok() && !live_src_pwstr.is_null() {
+                            take_pwstr(live_src_pwstr)
+                        } else {
+                            String::new()
+                        };
                     let (adblock_enabled, page_url) = {
                         let inner = state.inner.lock().unwrap();
-                        let url = inner.tab(&id).map(|t| t.url.clone()).unwrap_or_default();
-                        (inner.settings.adblock_enabled, url)
+                        let fallback_url =
+                            inner.tab(&id).map(|t| t.url.clone()).unwrap_or_default();
+                        let effective_url = if live_page_url.starts_with("http://")
+                            || live_page_url.starts_with("https://")
+                        {
+                            live_page_url
+                        } else {
+                            fallback_url
+                        };
+                        (inner.settings.adblock_enabled, effective_url)
                     };
                     if state.adblock.should_block_subresource_typed(
                         &url_str,
@@ -740,12 +761,26 @@ fn attach_windows_webview_hooks(app: &AppHandle, label: &str, tab_id: &str) {
                     ) {
                         if let Ok(wv2) = core.cast::<ICoreWebView2_2>() {
                             if let Ok(env) = wv2.Environment() {
-                                if let Ok(resp) = env.CreateWebResourceResponse(
-                                    None,
-                                    204,
-                                    w!("Blocked by ViBrowse"),
-                                    w!(""),
-                                ) {
+                                let (status, reason, headers) = match res_type {
+                                    "script" => (
+                                        200,
+                                        w!("OK"),
+                                        w!("Content-Type: application/javascript; charset=utf-8\r\nAccess-Control-Allow-Origin: *"),
+                                    ),
+                                    "stylesheet" => (
+                                        200,
+                                        w!("OK"),
+                                        w!("Content-Type: text/css; charset=utf-8\r\nAccess-Control-Allow-Origin: *"),
+                                    ),
+                                    _ => (
+                                        204,
+                                        w!("No Content"),
+                                        w!("Access-Control-Allow-Origin: *"),
+                                    ),
+                                };
+                                if let Ok(resp) =
+                                    env.CreateWebResourceResponse(None, status, reason, headers)
+                                {
                                     let _ = args.SetResponse(&resp);
                                 }
                             }

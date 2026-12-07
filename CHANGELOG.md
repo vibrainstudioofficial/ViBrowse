@@ -2,6 +2,15 @@
 
 Seluruh perubahan penting pada proyek **ViBrowse** dicatat di dokumen ini.
 
+## [V1.2.8] — Fix Login & Blank Screen pada LinkedIn, OAuth/SSO Popup, & SPA Modern
+
+### Perbaikan Bug
+- **Fix Popup Login / OAuth (`window.opener`)**: Mengizinkan popup native (`NewWindowResponse::Allow`) untuk alur autentikasi/OAuth/SSO serta dialog JS berukuran khusus agar referensi `window.opener` dan `postMessage` (mis. *Sign in with Google/Apple* di LinkedIn) tetap bekerja tanpa berakhir di layar putih.
+- **Proteksi Halaman Login, Captcha, & First-Party SPA**: Menambahkan deteksi otomatis URL autentikasi (`is_auth_or_oauth_url`), melindungi penyedia captcha/SSO (Arkose Labs/FunCaptcha, reCAPTCHA, hCaptcha, Cloudflare Turnstile, Auth0, Okta, LinkedIn CDN), serta mencegah EasyPrivacy memblokir request *first-party* (`script`/`fetch`/`xhr`/`stylesheet`) yang menyebabkan SPA modern gagal render.
+- **Fix `WebResourceRequested` & CSP**: Membaca URL halaman aktif langsung dari `core.Source` WebView2 untuk menghindari *race condition* saat redirect, menyertakan header `Content-Type` & `Access-Control-Allow-Origin: *` pada respons blokir, serta menghapus patch `XMLHttpRequest` ke `data:text/plain,` agar tidak melanggar CSP situs ketat.
+
+---
+
 ## [V1.2.7] — Fix Download YouTube ke MP3 (Konversi FFmpeg, Metadata ID3 & Path Final)
 
 ### Perbaikan Bug
