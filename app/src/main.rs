@@ -1,5 +1,6 @@
 #![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
 
+mod i18n;
 mod adblock;
 mod commands;
 mod default_browser;
@@ -89,6 +90,7 @@ fn main() {
 
     tauri::Builder::default()
         .setup(move |app| {
+            i18n::init_i18n_db(app.handle());
             let data_dir = app
                 .path()
                 .app_data_dir()
@@ -201,6 +203,10 @@ fn main() {
             commands::cmd_create_profile,
             commands::cmd_switch_profile,
             commands::cmd_delete_profile,
+            i18n::get_current_language,
+            i18n::get_available_languages,
+            i18n::get_translations,
+            i18n::set_language,
         ])
         .run(tauri::generate_context!())
         .expect("error while running ViBrowse");
