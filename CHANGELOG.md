@@ -2,6 +2,17 @@
 
 Seluruh perubahan penting pada proyek **ViBrowse** dicatat di dokumen ini.
 
+## [V1.2.13] — Fix Keluar Fullscreen (`F11` & `Escape` di Kiosk / Video Fullscreen)
+
+### Perbaikan Bug
+- **Native Keyboard Hook Fullscreen di Semua WebView (`tabs.rs`, `state.rs`)**:
+  - Memasang interceptor tombol native `ICoreWebView2Controller::add_AcceleratorKeyPressed` (Windows) dan `connect_key_press_event` / `connect_key_release_event` (Linux) pada **`chrome`, `panel`, dan seluruh tab konten (`tab-*`)** agar shortcut keluar fullscreen tetap aktif meskipun webview `chrome` sedang disembunyikan.
+  - **`F11`**: selalu toggle masuk/keluar fullscreen secara instan dari tab web maupun UI internal (menghapus duplikasi handler `F11` di `app.js` agar tidak terjadi double-toggle).
+  - **`Escape` 1x (Video / Element Fullscreen)**: otomatis keluar dari HTML5 fullscreen DOM (`document.exitFullscreen()`) sekaligus memulihkan jendela & menampilkan navbar (`set_fullscreen_mode(false)`), sehingga pengguna tidak lagi terkunci di layar penuh.
+  - **Tahan `Escape` ~1 detik (Kiosk / `F11` Fullscreen)**: keluar dari mode kiosk/`F11` tanpa mengganggu tap `Escape` singkat yang dibutuhkan situs web untuk menutup modal/dialog/game (perilaku ala Chrome).
+
+---
+
 ## [V1.2.12] — Multi-Window Single-Process (Fix Keyboard Jam) & Manajemen Download SQLite WAL
 
 ### Perbaikan Bug & Peningkatan Stabilitas

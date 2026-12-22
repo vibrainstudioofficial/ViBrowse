@@ -104,22 +104,155 @@ struct TabLayoutInfo {
 }
 
 pub fn set_fullscreen_mode(app: &AppHandle, window_id: &str, fullscreen: bool) {
+    set_fullscreen_mode_inner(app, window_id, fullscreen, false);
+}
+
+pub fn set_element_fullscreen_mode(app: &AppHandle, window_id: &str, fullscreen: bool) {
+    set_fullscreen_mode_inner(app, window_id, fullscreen, true);
+}
+
+fn set_fullscreen_mode_inner(
+    app: &AppHandle,
+    window_id: &str,
+    fullscreen: bool,
+    from_element: bool,
+) {
     if let Some(state) = app.try_state::<AppState>() {
-        {
+        let should_apply_window = {
             let mut inner = state.inner.lock().unwrap();
             let Some(win) = inner.window_mut(window_id) else {
                 return;
             };
-            if win.is_fullscreen == fullscreen {
-                return;
+            if fullscreen {
+                win.is_element_fullscreen = from_element || win.is_element_fullscreen;
+            } else {
+                win.is_element_fullscreen = false;
+                win.esc_holding = false;
+                win.esc_hold_gen = win.esc_hold_gen.wrapping_add(1);
             }
-            win.is_fullscreen = fullscreen;
+            if win.is_fullscreen == fullscreen {
+                false
+            } else {
+                win.is_fullscreen = fullscreen;
+                true
+            }
+        };
+        if !should_apply_window {
+            return;
         }
         if let Some(window) = app.get_window(window_id) {
             let _ = window.set_fullscreen(fullscreen);
         }
         layout_webviews_for_window(app, window_id);
         emit_state(app);
+    }
+}
+
+pub fn exit_fullscreen_and_dom(app: &AppHandle, window_id: &str) {
+    let active_wv_label = app.try_state::<AppState>().and_then(|state| {
+        let inner = state.inner.lock().unwrap();
+        let active_id = inner.window(window_id)?.active_tab_id.as_deref()?;
+        let tab = inner.tab(active_id)?;
+        (tab.has_webview && !tab.is_sleeping).then(|| tab.webview_label())
+    });
+    if let Some(label) = active_wv_label {
+        if let Some(wv) = app.get_webview(&label) {
+            let _ = wv.eval(
+                "if (document.fullscreenElement && document.exitFullscreen) { document.exitFullscreen().catch(() => {}); }",
+            );
+        }
+    }
+    set_fullscreen_mode(app, window_id, false);
+}
+
+fn handle_native_keydown(app: &AppHandle, window_id: &str, is_f11: bool, is_escape: bool) -> bool {
+    if is_f11 {
+        let app_c = app.clone();
+        let win_c = window_id.to_string();
+        tauri::async_runtime::spawn(async move {
+            let is_currently_fs = app_c
+                .try_state::<AppState>()
+                .and_then(|s| {
+                    s.inner
+                        .lock()
+                        .unwrap()
+                        .window(&win_c)
+                        .map(|w| w.is_fullscreen)
+                })
+                .unwrap_or(false);
+            if is_currently_fs {
+                exit_fullscreen_and_dom(&app_c, &win_c);
+            } else {
+                set_fullscreen_mode(&app_c, &win_c, true);
+            }
+        });
+        return true;
+    }
+
+    if is_escape {
+        let action = app.try_state::<AppState>().and_then(|state| {
+            let mut inner = state.inner.lock().unwrap();
+            let win = inner.window_mut(window_id)?;
+            if !win.is_fullscreen {
+                return None;
+            }
+            if win.is_element_fullscreen {
+                Some(None) // exit immediately
+            } else {
+                win.esc_holding = true;
+                win.esc_hold_gen = win.esc_hold_gen.wrapping_add(1);
+                Some(Some(win.esc_hold_gen)) // exit if still held after ~950ms
+            }
+        });
+        match action {
+            Some(None) => {
+                let app_c = app.clone();
+                let win_c = window_id.to_string();
+                tauri::async_runtime::spawn(async move {
+                    exit_fullscreen_and_dom(&app_c, &win_c);
+                });
+            }
+            Some(Some(gen)) => {
+                let app_c = app.clone();
+                let win_c = window_id.to_string();
+                tauri::async_runtime::spawn(async move {
+                    tokio::time::sleep(Duration::from_millis(950)).await;
+                    let should_exit = app_c
+                        .try_state::<AppState>()
+                        .and_then(|state| {
+                            let inner = state.inner.lock().unwrap();
+                            let win = inner.window(&win_c)?;
+                            Some(
+                                win.is_fullscreen
+                                    && !win.is_element_fullscreen
+                                    && win.esc_holding
+                                    && win.esc_hold_gen == gen,
+                            )
+                        })
+                        .unwrap_or(false);
+                    if should_exit {
+                        exit_fullscreen_and_dom(&app_c, &win_c);
+                    }
+                });
+            }
+            None => {}
+        }
+    }
+    false
+}
+
+fn handle_native_keyup(app: &AppHandle, window_id: &str, is_escape: bool) {
+    if !is_escape {
+        return;
+    }
+    if let Some(state) = app.try_state::<AppState>() {
+        let mut inner = state.inner.lock().unwrap();
+        if let Some(win) = inner.window_mut(window_id) {
+            if win.esc_holding {
+                win.esc_holding = false;
+                win.esc_hold_gen = win.esc_hold_gen.wrapping_add(1);
+            }
+        }
     }
 }
 
@@ -134,7 +267,11 @@ pub fn toggle_fullscreen_mode(app: &AppHandle, window_id: &str) -> bool {
                 .map(|w| !w.is_fullscreen)
         })
         .unwrap_or(false);
-    set_fullscreen_mode(app, window_id, next);
+    if next {
+        set_fullscreen_mode(app, window_id, true);
+    } else {
+        exit_fullscreen_and_dom(app, window_id);
+    }
     next
 }
 
@@ -342,25 +479,32 @@ pub fn create_browser_window(
         }
     }
 
+    let ch_label = chrome_label(&win_id);
     window
         .add_child(
-            WebviewBuilder::new(chrome_label(&win_id), WebviewUrl::App("index.html".into())),
+            WebviewBuilder::new(&ch_label, WebviewUrl::App("index.html".into())),
             LogicalPosition::new(0.0, 0.0),
             LogicalSize::new(init_w, init_h),
         )
         .map_err(|e| format!("Failed to create chrome webview: {}", e))?;
+    #[cfg(target_os = "windows")]
+    attach_windows_webview_key_hooks(app, &ch_label, &win_id);
+    #[cfg(target_os = "linux")]
+    attach_linux_webview_key_hooks(app, &ch_label, &win_id);
 
+    let pn_label = panel_label(&win_id);
     let panel_wv = window
         .add_child(
-            WebviewBuilder::new(
-                panel_label(&win_id),
-                WebviewUrl::App("index.html?view=panel".into()),
-            ),
+            WebviewBuilder::new(&pn_label, WebviewUrl::App("index.html?view=panel".into())),
             LogicalPosition::new(init_w - 360.0, 84.0),
             LogicalSize::new(360.0, init_h - 84.0),
         )
         .map_err(|e| format!("Failed to create panel webview: {}", e))?;
     let _ = panel_wv.hide();
+    #[cfg(target_os = "windows")]
+    attach_windows_webview_key_hooks(app, &pn_label, &win_id);
+    #[cfg(target_os = "linux")]
+    attach_linux_webview_key_hooks(app, &pn_label, &win_id);
 
     let app_ev = app.clone();
     let win_id_ev = win_id.clone();
@@ -824,10 +968,16 @@ fn spawn_tab_webview(
         .map_err(|e| format!("Failed to create tab webview: {}", e))?;
 
     #[cfg(target_os = "windows")]
-    attach_windows_webview_hooks(app, &label, tab_id);
+    {
+        attach_windows_webview_key_hooks(app, &label, window_id);
+        attach_windows_webview_hooks(app, &label, tab_id);
+    }
 
     #[cfg(target_os = "linux")]
-    attach_linux_webview_hooks(app, &label, tab_id);
+    {
+        attach_linux_webview_key_hooks(app, &label, window_id);
+        attach_linux_webview_hooks(app, &label, tab_id);
+    }
 
     if let Some(tab) = state.inner.lock().unwrap().tab_mut(tab_id) {
         tab.has_webview = true;
@@ -890,6 +1040,99 @@ fn update_tab_url_from_webview(app: &AppHandle, tab_id: &str, new_url: String) {
             emit_state(app);
         }
     }
+}
+
+#[cfg(target_os = "windows")]
+fn attach_windows_webview_key_hooks(app: &AppHandle, label: &str, window_id: &str) {
+    use webview2_com::Microsoft::Web::WebView2::Win32::{
+        COREWEBVIEW2_KEY_EVENT_KIND_KEY_DOWN, COREWEBVIEW2_KEY_EVENT_KIND_KEY_UP,
+        COREWEBVIEW2_KEY_EVENT_KIND_SYSTEM_KEY_DOWN, COREWEBVIEW2_PHYSICAL_KEY_STATUS,
+    };
+    use webview2_com::AcceleratorKeyPressedEventHandler;
+
+    const VK_ESCAPE: u32 = 0x1B;
+    const VK_F11: u32 = 0x7A;
+
+    let Some(wv) = app.get_webview(label) else {
+        return;
+    };
+    let app = app.clone();
+    let win_id = window_id.to_string();
+
+    let _ = wv.with_webview(move |platform_wv| unsafe {
+        let controller = platform_wv.controller();
+        let mut token: i64 = 0;
+        let handler = AcceleratorKeyPressedEventHandler::create(Box::new({
+            let app = app.clone();
+            let win_id = win_id.clone();
+            move |_, args_opt| {
+                let Some(args) = args_opt else {
+                    return Ok(());
+                };
+                let mut kind = COREWEBVIEW2_KEY_EVENT_KIND_KEY_DOWN;
+                let mut vk: u32 = 0;
+                let mut phys = COREWEBVIEW2_PHYSICAL_KEY_STATUS::default();
+                if args.KeyEventKind(&mut kind).is_err()
+                    || args.VirtualKey(&mut vk).is_err()
+                    || args.PhysicalKeyStatus(&mut phys).is_err()
+                {
+                    return Ok(());
+                }
+
+                let is_f11 = vk == VK_F11;
+                let is_esc = vk == VK_ESCAPE;
+                if !is_f11 && !is_esc {
+                    return Ok(());
+                }
+
+                if kind == COREWEBVIEW2_KEY_EVENT_KIND_KEY_DOWN
+                    || kind == COREWEBVIEW2_KEY_EVENT_KIND_SYSTEM_KEY_DOWN
+                {
+                    if !phys.WasKeyDown.as_bool() {
+                        if handle_native_keydown(&app, &win_id, is_f11, is_esc) {
+                            let _ = args.SetHandled(true);
+                        }
+                    } else if is_f11 {
+                        let _ = args.SetHandled(true);
+                    }
+                } else if kind == COREWEBVIEW2_KEY_EVENT_KIND_KEY_UP {
+                    handle_native_keyup(&app, &win_id, is_esc);
+                }
+                Ok(())
+            }
+        }));
+        let _ = controller.add_AcceleratorKeyPressed(&handler, &mut token);
+    });
+}
+
+#[cfg(target_os = "linux")]
+fn attach_linux_webview_key_hooks(app: &AppHandle, label: &str, window_id: &str) {
+    use gtk::prelude::WidgetExt;
+    let Some(wv) = app.get_webview(label) else {
+        return;
+    };
+    let app_down = app.clone();
+    let win_down = window_id.to_string();
+    let app_up = app.clone();
+    let win_up = window_id.to_string();
+    let _ = wv.with_webview(move |platform_wv| {
+        let gtk_wv = platform_wv.inner();
+        gtk_wv.connect_key_press_event(move |_, ev| {
+            let keyval = ev.keyval();
+            let is_f11 = keyval == gdk::keys::constants::F11;
+            let is_esc = keyval == gdk::keys::constants::Escape;
+            if handle_native_keydown(&app_down, &win_down, is_f11, is_esc) {
+                gtk::glib::Propagation::Stop
+            } else {
+                gtk::glib::Propagation::Proceed
+            }
+        });
+        gtk_wv.connect_key_release_event(move |_, ev| {
+            let is_esc = ev.keyval() == gdk::keys::constants::Escape;
+            handle_native_keyup(&app_up, &win_up, is_esc);
+            gtk::glib::Propagation::Proceed
+        });
+    });
 }
 
 #[cfg(target_os = "windows")]
@@ -959,7 +1202,7 @@ fn attach_windows_webview_hooks(app: &AppHandle, label: &str, tab_id: &str) {
                             .try_state::<AppState>()
                             .and_then(|s| s.inner.lock().unwrap().tab_window_id(&id))
                         {
-                            set_fullscreen_mode(&app, &win_id, is_fs.as_bool());
+                            set_element_fullscreen_mode(&app, &win_id, is_fs.as_bool());
                         }
                     }
                 }
@@ -1150,7 +1393,7 @@ fn attach_linux_webview_hooks(app: &AppHandle, label: &str, tab_id: &str) {
                 .try_state::<AppState>()
                 .and_then(|s| s.inner.lock().unwrap().tab_window_id(&id_enter))
             {
-                set_fullscreen_mode(&app_enter, &win_id, true);
+                set_element_fullscreen_mode(&app_enter, &win_id, true);
             }
             false
         });
@@ -1160,7 +1403,7 @@ fn attach_linux_webview_hooks(app: &AppHandle, label: &str, tab_id: &str) {
                 .try_state::<AppState>()
                 .and_then(|s| s.inner.lock().unwrap().tab_window_id(&id_leave))
             {
-                set_fullscreen_mode(&app, &win_id, false);
+                set_element_fullscreen_mode(&app, &win_id, false);
             }
             false
         });

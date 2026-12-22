@@ -894,7 +894,7 @@ function renderSettingsPanel(body) {
             ? state.available_update.has_update
               ? `Versi baru ${escapeHtml(state.available_update.latest_version)} tersedia!`
               : `ViBrowse ${escapeHtml(state.available_update.current_version)} sudah versi terbaru.`
-            : 'Versi terpasang: V1.2.12'
+            : 'Versi terpasang: V1.2.13'
       }</div>
       <div class="panel-row">
         <button id="btn-settings-check-update" class="btn" style="flex:1;">Cek Update</button>
@@ -1273,7 +1273,6 @@ const SHORTCUTS = [
   [(e, c, k) => c && !e.shiftKey && k === 'h', () => invoke('cmd_set_panel', { panel: 'history' })],
   [(e, c, k) => c && !e.shiftKey && k === 'j', () => invoke('cmd_set_panel', { panel: 'downloads' })],
   [(e, c, k) => c && e.shiftKey && k === 'b', () => saveSettings({ show_bookmarks_bar: !state.settings.show_bookmarks_bar })],
-  [(e) => e.key === 'F11', () => invoke('cmd_toggle_fullscreen')],
   [(e, c, k) => e.key === 'F12' || (c && e.shiftKey && k === 'i'), () => invoke('cmd_open_devtools')],
   [(e, c) => c && (e.key === '=' || e.key === '+'), () => withTab((tab) => invoke('cmd_tab_zoom', { tabId: tab.id, delta: 0.1, reset: false }))],
   [(e, c) => c && e.key === '-', () => withTab((tab) => invoke('cmd_tab_zoom', { tabId: tab.id, delta: -0.1, reset: false }))],

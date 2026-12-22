@@ -117,6 +117,9 @@ pub struct WindowState {
     pub active_tab_id: Option<String>,
     pub active_panel: Option<String>,
     pub is_fullscreen: bool,
+    pub is_element_fullscreen: bool,
+    pub esc_holding: bool,
+    pub esc_hold_gen: u64,
     pub closed_tabs: Vec<ClosedTab>,
 }
 
@@ -127,6 +130,9 @@ impl WindowState {
             active_tab_id: None,
             active_panel: None,
             is_fullscreen: false,
+            is_element_fullscreen: false,
+            esc_holding: false,
+            esc_hold_gen: 0,
             closed_tabs: Vec::new(),
         }
     }

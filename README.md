@@ -21,7 +21,7 @@
   </table>
   <p><strong>Browser Desktop Modern yang Ultra-Ringan (~2.45 MB), Hemat RAM, &amp; Kompatibel Setara Google Chrome</strong></p>
   <p>
-    <a href="https://browse.vibrain.id"><img src="https://img.shields.io/badge/Release-V1.2.12-2563eb?style=for-the-badge" alt="Version V1.2.12" /></a>
+    <a href="https://browse.vibrain.id"><img src="https://img.shields.io/badge/Release-V1.2.13-2563eb?style=for-the-badge" alt="Version V1.2.13" /></a>
     <img src="https://img.shields.io/badge/Built%20With-Rust%20%2B%20Tauri%20v2-f97316?style=for-the-badge" alt="Rust + Tauri v2" />
     <a href="LICENSE"><img src="https://img.shields.io/badge/License-GPL--3.0-10b981?style=for-the-badge" alt="GPL-3.0 License" /></a>
   </p>
@@ -52,17 +52,17 @@
 
 ---
 
-## Unduh Rilis Resmi (V1.2.12)
+## Unduh Rilis Resmi (V1.2.13)
 
 Unduh langsung lewat **[GitHub Releases](https://github.com/vibrainstudioofficial/ViBrowse/releases/latest)** atau melalui **[Website Resmi](https://browse.vibrain.id/#unduh)**:
 
 | Platform | Paket | Ukuran | Tautan Unduh |
 | --- | --- | --- | --- |
-| **Windows 10 / 11 (x64)** | `ViBrowse-V1.2.12-Setup.exe` | **2.85 MB** | [GitHub Releases](https://github.com/vibrainstudioofficial/ViBrowse/releases/download/V1.2.12/ViBrowse-V1.2.12-Setup.exe) |
-| **Windows 10 / 11 (x64)** | `ViBrowse-V1.2.12-Portable.zip` | **3.41 MB** | [GitHub Releases](https://github.com/vibrainstudioofficial/ViBrowse/releases/download/V1.2.12/ViBrowse-V1.2.12-Portable.zip) |
-| **Linux Debian / Ubuntu (x64)** | `ViBrowse-V1.2.12-linux-amd64.deb` | **2.8 MB** | [GitHub Releases](https://github.com/vibrainstudioofficial/ViBrowse/releases/download/V1.2.12/ViBrowse-V1.2.12-linux-amd64.deb) |
-| **Linux Fedora / RHEL (x64)** | `ViBrowse-V1.2.12-linux-x86_64.rpm` | **3.0 MB** | [GitHub Releases](https://github.com/vibrainstudioofficial/ViBrowse/releases/download/V1.2.12/ViBrowse-V1.2.12-linux-x86_64.rpm) |
-| **Source Code (Compile Sendiri)** | `ViBrowse-V1.2.12-source.zip` | **215 KB** | [GitHub Releases](https://github.com/vibrainstudioofficial/ViBrowse/releases/download/V1.2.12/ViBrowse-V1.2.12-source.zip) |
+| **Windows 10 / 11 (x64)** | `ViBrowse-V1.2.13-Setup.exe` | **2.85 MB** | [GitHub Releases](https://github.com/vibrainstudioofficial/ViBrowse/releases/download/V1.2.13/ViBrowse-V1.2.13-Setup.exe) |
+| **Windows 10 / 11 (x64)** | `ViBrowse-V1.2.13-Portable.zip` | **3.42 MB** | [GitHub Releases](https://github.com/vibrainstudioofficial/ViBrowse/releases/download/V1.2.13/ViBrowse-V1.2.13-Portable.zip) |
+| **Linux Debian / Ubuntu (x64)** | `ViBrowse-V1.2.13-linux-amd64.deb` | **2.8 MB** | [GitHub Releases](https://github.com/vibrainstudioofficial/ViBrowse/releases/download/V1.2.13/ViBrowse-V1.2.13-linux-amd64.deb) |
+| **Linux Fedora / RHEL (x64)** | `ViBrowse-V1.2.13-linux-x86_64.rpm` | **3.0 MB** | [GitHub Releases](https://github.com/vibrainstudioofficial/ViBrowse/releases/download/V1.2.13/ViBrowse-V1.2.13-linux-x86_64.rpm) |
+| **Source Code (Compile Sendiri)** | `ViBrowse-V1.2.13-source.zip` | **217 KB** | [GitHub Releases](https://github.com/vibrainstudioofficial/ViBrowse/releases/download/V1.2.13/ViBrowse-V1.2.13-source.zip) |
 
 ---
 
@@ -70,7 +70,10 @@ Unduh langsung lewat **[GitHub Releases](https://github.com/vibrainstudioofficia
 
 Seluruh riwayat lengkap tersedia di [**CHANGELOG.md**](CHANGELOG.md):
 
-### `V1.2.12` (Terbaru)
+### `V1.2.13` (Terbaru)
+- **Fix Keluar Fullscreen (`F11` & `Escape`)**: Memasang native keyboard hook (`AcceleratorKeyPressed` di Windows WebView2 & `connect_key_press_event`/`release_event` di Linux GTK) pada `chrome`, `panel`, dan semua tab web agar **`F11`** selalu toggle instan (menghapus double-toggle di `app.js`), **`Esc` 1x** langsung keluar dari HTML5 video/element fullscreen + sinkron `document.exitFullscreen()`, serta **tahan `Esc` ~1 detik** keluar dari kiosk/`F11` tanpa mengganggu tap `Esc` singkat untuk modal/dialog web.
+
+### `V1.2.12`
 - **Multi-Window dalam 1 Proses Tunggal (Fix Keyboard Jam)**: Membuka ViBrowse ke-2/ke-3 (atau tekan `Ctrl+N`) kini melahirkan **jendela baru yang independen** di dalam 1 proses tunggal (single-instance lock + IPC handoff) sehingga tidak lagi bentrok WebView2 `UserDataFolder` penyebab keyboard macet & seluruh data tetap sinkron.
 - **Manajemen Download Konsisten (SQLite WAL, Sinkron Lintas Jendela)**: Migrasi penyimpanan download ke SQLite WAL transaksional (auto-migrasi dari `downloads.json`), sinkronisasi real-time `dm-updated` ke semua jendela terbuka, perbaikan tombol Resume/Retry pada task gagal, & deduplikasi unduhan HTTP/Video/Torrent.
 
