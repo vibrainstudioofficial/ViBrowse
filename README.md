@@ -21,7 +21,7 @@
   </table>
   <p><strong>Browser Desktop Modern yang Ultra-Ringan (~2.45 MB), Hemat RAM, &amp; Kompatibel Setara Google Chrome</strong></p>
   <p>
-    <a href="https://browse.vibrain.id"><img src="https://img.shields.io/badge/Release-V1.2.13-2563eb?style=for-the-badge" alt="Version V1.2.13" /></a>
+    <a href="https://browse.vibrain.id"><img src="https://img.shields.io/badge/Release-V1.2.14-2563eb?style=for-the-badge" alt="Version V1.2.14" /></a>
     <img src="https://img.shields.io/badge/Built%20With-Rust%20%2B%20Tauri%20v2-f97316?style=for-the-badge" alt="Rust + Tauri v2" />
     <a href="LICENSE"><img src="https://img.shields.io/badge/License-GPL--3.0-10b981?style=for-the-badge" alt="GPL-3.0 License" /></a>
   </p>
@@ -52,17 +52,17 @@
 
 ---
 
-## Unduh Rilis Resmi (V1.2.13)
+## Unduh Rilis Resmi (V1.2.14)
 
 Unduh langsung lewat **[GitHub Releases](https://github.com/vibrainstudioofficial/ViBrowse/releases/latest)** atau melalui **[Website Resmi](https://browse.vibrain.id/#unduh)**:
 
 | Platform | Paket | Ukuran | Tautan Unduh |
 | --- | --- | --- | --- |
-| **Windows 10 / 11 (x64)** | `ViBrowse-V1.2.13-Setup.exe` | **2.85 MB** | [GitHub Releases](https://github.com/vibrainstudioofficial/ViBrowse/releases/download/V1.2.13/ViBrowse-V1.2.13-Setup.exe) |
-| **Windows 10 / 11 (x64)** | `ViBrowse-V1.2.13-Portable.zip` | **3.42 MB** | [GitHub Releases](https://github.com/vibrainstudioofficial/ViBrowse/releases/download/V1.2.13/ViBrowse-V1.2.13-Portable.zip) |
-| **Linux Debian / Ubuntu (x64)** | `ViBrowse-V1.2.13-linux-amd64.deb` | **2.8 MB** | [GitHub Releases](https://github.com/vibrainstudioofficial/ViBrowse/releases/download/V1.2.13/ViBrowse-V1.2.13-linux-amd64.deb) |
-| **Linux Fedora / RHEL (x64)** | `ViBrowse-V1.2.13-linux-x86_64.rpm` | **3.0 MB** | [GitHub Releases](https://github.com/vibrainstudioofficial/ViBrowse/releases/download/V1.2.13/ViBrowse-V1.2.13-linux-x86_64.rpm) |
-| **Source Code (Compile Sendiri)** | `ViBrowse-V1.2.13-source.zip` | **217 KB** | [GitHub Releases](https://github.com/vibrainstudioofficial/ViBrowse/releases/download/V1.2.13/ViBrowse-V1.2.13-source.zip) |
+| **Windows 10 / 11 (x64)** | `ViBrowse-V1.2.14-Setup.exe` | **2.86 MB** | [GitHub Releases](https://github.com/vibrainstudioofficial/ViBrowse/releases/download/V1.2.14/ViBrowse-V1.2.14-Setup.exe) |
+| **Windows 10 / 11 (x64)** | `ViBrowse-V1.2.14-Portable.zip` | **3.42 MB** | [GitHub Releases](https://github.com/vibrainstudioofficial/ViBrowse/releases/download/V1.2.14/ViBrowse-V1.2.14-Portable.zip) |
+| **Linux Debian / Ubuntu (x64)** | `ViBrowse-V1.2.14-linux-amd64.deb` | **2.8 MB** | [GitHub Releases](https://github.com/vibrainstudioofficial/ViBrowse/releases/download/V1.2.14/ViBrowse-V1.2.14-linux-amd64.deb) |
+| **Linux Fedora / RHEL (x64)** | `ViBrowse-V1.2.14-linux-x86_64.rpm` | **3.0 MB** | [GitHub Releases](https://github.com/vibrainstudioofficial/ViBrowse/releases/download/V1.2.14/ViBrowse-V1.2.14-linux-x86_64.rpm) |
+| **Source Code (Compile Sendiri)** | `ViBrowse-V1.2.14-source.zip` | **219 KB** | [GitHub Releases](https://github.com/vibrainstudioofficial/ViBrowse/releases/download/V1.2.14/ViBrowse-V1.2.14-source.zip) |
 
 ---
 
@@ -70,7 +70,10 @@ Unduh langsung lewat **[GitHub Releases](https://github.com/vibrainstudioofficia
 
 Seluruh riwayat lengkap tersedia di [**CHANGELOG.md**](CHANGELOG.md):
 
-### `V1.2.13` (Terbaru)
+### `V1.2.14` (Terbaru)
+- **Fix Iklan YouTube Unskippable (Mute/Loop) & Eksperimen JSON Ad-Pruner**: Tidak lagi menyembunyikan `.ytp-ad-module` di CSS, mute cukup 1x saat masuk iklan, seek/fast-forward buffer-safe (`playbackRate = 4`) dengan fail-safe anti-stall `1.5s` / timeout `15s`, klik tombol Skip hanya saat visible & enabled, serta eksperimen pemangkasan metadata iklan CSAI (`adPlacements`, `playerAds`, `adSlots`, `adBreakHeartbeatParams`) pada payload player YouTube (`ytInitialPlayerResponse`, `JSON.parse`, `Response.prototype.json`).
+
+### `V1.2.13`
 - **Fix Keluar Fullscreen (`F11` & `Escape`)**: Memasang native keyboard hook (`AcceleratorKeyPressed` di Windows WebView2 & `connect_key_press_event`/`release_event` di Linux GTK) pada `chrome`, `panel`, dan semua tab web agar **`F11`** selalu toggle instan (menghapus double-toggle di `app.js`), **`Esc` 1x** langsung keluar dari HTML5 video/element fullscreen + sinkron `document.exitFullscreen()`, serta **tahan `Esc` ~1 detik** keluar dari kiosk/`F11` tanpa mengganggu tap `Esc` singkat untuk modal/dialog web.
 
 ### `V1.2.12`

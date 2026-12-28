@@ -2,6 +2,18 @@
 
 Seluruh perubahan penting pada proyek **ViBrowse** dicatat di dokumen ini.
 
+## [V1.2.14] — Fix Iklan YouTube Unskippable (Mute/Loop) & Eksperimen JSON Ad-Pruner
+
+### Perbaikan Bug & Eksperimen
+- **Fix Iklan YouTube Unskippable yang Mute & Terasa Tanpa Habis (`adblock.rs`)**:
+  - Tidak lagi menyembunyikan `.ytp-ad-module` di CSS (hanya menyembunyikan `.ytp-ad-overlay-container` & `.ytp-ad-text-overlay`) agar countdown timer dan tombol **Skip** manual tetap terlihat & bisa diklik.
+  - Tidak lagi memaksa `video.muted = true` setiap `300ms` — mute hanya dilakukan 1x saat masuk iklan sehingga unmute manual oleh pengguna dihormati dan suara pasti pulih.
+  - Membatasi seek/fast-forward hanya saat akhir segmen iklan sudah ter-buffer (`bufEnd >= dur - 0.25`, `playbackRate = 4`, `readyState >= 3`, `dur <= 120s`), mengklik tombol Skip hanya jika visible & enabled, serta menambahkan **fail-safe anti-stall (`1.5s`) / timeout (`15s`)** yang otomatis memulihkan audio & kecepatan normal.
+- **Eksperimen YouTube JSON Ad-Pruner (CSAI Bypass)**:
+  - Menambahkan pemangkasan metadata iklan (`adPlacements`, `playerAds`, `adSlots`, `adBreakHeartbeatParams`, `bkaEnforcementMessageViewModel`) khusus pada payload player YouTube (`ytInitialPlayerResponse`, `JSON.parse`, dan `Response.prototype.json` untuk `/youtubei/v1/(player|next|reel)`) tanpa memodifikasi `window.fetch`, `XMLHttpRequest`, maupun aliran `googlevideo.com`.
+
+---
+
 ## [V1.2.13] — Fix Keluar Fullscreen (`F11` & `Escape` di Kiosk / Video Fullscreen)
 
 ### Perbaikan Bug

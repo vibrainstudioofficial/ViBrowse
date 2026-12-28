@@ -627,7 +627,7 @@ impl AdBlocker {
 
     async fn sync_filters_inner(&self) -> Result<AdblockStatusDto, String> {
         let client = reqwest::Client::builder()
-            .user_agent("ViBrowse/1.2.13 (adblock-rust)")
+            .user_agent("ViBrowse/1.2.14 (adblock-rust)")
             .timeout(Duration::from_secs(25))
             .build()
             .map_err(|e| format!("HTTP client error: {}", e))?;
@@ -1010,7 +1010,7 @@ pub fn build_tab_init_script(
         ytd-player-legacy-desktop-watch-ads-renderer,
         ytd-enforcement-message-view-model,
         #masthead-ad, #player-ads,
-        .ytp-ad-module, .ytp-ad-overlay-container, .ytp-ad-text-overlay {{
+        .ytp-ad-overlay-container, .ytp-ad-text-overlay {{
           display: none !important;
           visibility: hidden !important;
           height: 0 !important;
@@ -1026,12 +1026,127 @@ pub fn build_tab_init_script(
       document.addEventListener('DOMContentLoaded', injectAdblockCss, {{ once: true }});
     }}
 
-    // ---- YOUTUBE AD-STRIPPER & AUTO-SKIPPER (Buffer-Safe) ----
+    // ---- YOUTUBE AD-STRIPPER, JSON PRUNER (EXP) & AUTO-SKIPPER ----
     if (IS_YOUTUBE) {{
+      // Surgical YouTube player response pruner (CSAI ads):
+      // Strips ad metadata ONLY from YouTube player payloads without touching window.fetch,
+      // XMLHttpRequest, or googlevideo.com media chunks.
+      const pruneYtAdPayload = (obj) => {{
+        if (!obj || typeof obj !== 'object') return obj;
+        const looksLikePlayer = Boolean(
+          obj.videoDetails || obj.streamingData || obj.playabilityStatus
+        );
+        if (!looksLikePlayer) return obj;
+        try {{
+          if (Array.isArray(obj.adPlacements) && obj.adPlacements.length > 0) {{
+            obj.adPlacements = [];
+          }}
+          if (Array.isArray(obj.playerAds) && obj.playerAds.length > 0) {{
+            obj.playerAds = [];
+          }}
+          if (Array.isArray(obj.adSlots) && obj.adSlots.length > 0) {{
+            obj.adSlots = [];
+          }}
+          if ('adBreakHeartbeatParams' in obj) {{
+            delete obj.adBreakHeartbeatParams;
+          }}
+          if (obj.auxiliaryUi && obj.auxiliaryUi.messageRenderers && obj.auxiliaryUi.messageRenderers.bkaEnforcementMessageViewModel) {{
+            delete obj.auxiliaryUi.messageRenderers.bkaEnforcementMessageViewModel;
+          }}
+          // Handle nested playerResponse (e.g. /youtubei/v1/next or reel items)
+          if (obj.playerResponse && typeof obj.playerResponse === 'object') {{
+            pruneYtAdPayload(obj.playerResponse);
+          }}
+        }} catch (_) {{}}
+        return obj;
+      }};
+
+      try {{
+        let ytInitVal = window.ytInitialPlayerResponse;
+        if (ytInitVal && typeof ytInitVal === 'object') {{
+          pruneYtAdPayload(ytInitVal);
+        }}
+        Object.defineProperty(window, 'ytInitialPlayerResponse', {{
+          configurable: true,
+          enumerable: true,
+          get() {{
+            return ytInitVal;
+          }},
+          set(val) {{
+            ytInitVal = pruneYtAdPayload(val);
+          }},
+        }});
+      }} catch (_) {{}}
+
+      try {{
+        const origJsonParse = JSON.parse;
+        JSON.parse = function(text, reviver) {{
+          const parsed = origJsonParse.call(this, text, reviver);
+          if (parsed && typeof parsed === 'object') {{
+            if (parsed.videoDetails || parsed.streamingData || parsed.playabilityStatus) {{
+              pruneYtAdPayload(parsed);
+            }} else if (parsed.playerResponse && typeof parsed.playerResponse === 'object') {{
+              pruneYtAdPayload(parsed.playerResponse);
+            }}
+          }}
+          return parsed;
+        }};
+      }} catch (_) {{}}
+
+      try {{
+        if (typeof Response !== 'undefined' && Response.prototype && Response.prototype.json) {{
+          const origRespJson = Response.prototype.json;
+          Response.prototype.json = function() {{
+            const respUrl = this.url || '';
+            const p = origRespJson.call(this);
+            if (!respUrl || /\/youtubei\/v1\/(player|next|reel)/i.test(respUrl)) {{
+              return p.then((data) => pruneYtAdPayload(data));
+            }}
+            return p;
+          }};
+        }}
+      }} catch (_) {{}}
+
       let wasAdActive = false;
+      let weMutedThisAd = false;
+      let weChangedRate = false;
       let savedMuted = false;
       let savedPlaybackRate = 1;
-      let lastSkippedAdSrc = '';
+      let activeAdKey = '';
+      let seekAttemptedKey = '';
+      let adStalled = false;
+      let lastAdTime = -1;
+      let lastProgressAt = 0;
+      let adStartedAt = 0;
+
+      const restoreVideoState = (video) => {{
+        if (!video) return;
+        if (weMutedThisAd) {{
+          try {{ video.muted = savedMuted; }} catch (_) {{}}
+          weMutedThisAd = false;
+        }}
+        if (weChangedRate) {{
+          try {{ video.playbackRate = savedPlaybackRate || 1; }} catch (_) {{}}
+          weChangedRate = false;
+        }}
+      }};
+
+      const isVisibleEnabledButton = (btn) => {{
+        if (!btn || btn.disabled) return false;
+        if (btn.getAttribute && btn.getAttribute('aria-disabled') === 'true') return false;
+        if (btn.offsetParent === null) return false;
+        const st = window.getComputedStyle(btn);
+        return st.display !== 'none' && st.visibility !== 'hidden' && parseFloat(st.opacity || '1') > 0;
+      }};
+
+      const getBufferedEnd = (video) => {{
+        try {{
+          if (video.buffered && video.buffered.length > 0) {{
+            return video.buffered.end(video.buffered.length - 1);
+          }}
+        }} catch (_) {{}}
+        return 0;
+      }};
 
       const skipYouTubeAds = () => {{
         const player = document.querySelector('#movie_player, .html5-video-player');
@@ -1046,40 +1161,81 @@ pub fn build_tab_init_script(
         );
         const isAd = hasAdClass && hasAdUi;
 
+        // Only click skip/close buttons that are genuinely visible and enabled.
         const skipBtns = document.querySelectorAll(
           '.ytp-skip-ad-button, .ytp-ad-skip-button, .ytp-ad-skip-button-modern, button.ytp-ad-skip-button-modern, .ytp-ad-overlay-close-button'
         );
         skipBtns.forEach((btn) => {{
-          try {{ btn.click(); }} catch (_) {{}}
+          if (isVisibleEnabledButton(btn)) {{
+            try {{ btn.click(); }} catch (_) {{}}
+          }}
         }});
 
+        const now = Date.now();
         if (isAd && video) {{
-          if (!wasAdActive) {{
-            wasAdActive = true;
-            savedMuted = video.muted;
-            savedPlaybackRate = (video.playbackRate && video.playbackRate > 0 && video.playbackRate <= 4)
-              ? video.playbackRate
-              : 1;
-            lastSkippedAdSrc = '';
-          }}
-          video.muted = true;
-          // Only seek/speed-up when the ad stream is ready (readyState >= 2) and duration looks like an ad,
-          // so we never flush the main video's MediaSource buffer during buffering/transitions.
-          if (video.readyState >= 2 && isFinite(video.duration) && video.duration > 0 && video.duration <= 180) {{
-            const adKey = (video.currentSrc || '') + '|' + Math.round(video.duration);
-            if (adKey !== lastSkippedAdSrc && video.currentTime < video.duration - 0.15) {{
-              lastSkippedAdSrc = adKey;
-              try {{ video.currentTime = Math.max(0, video.duration - 0.1); }} catch (_) {{}}
+          const dur = isFinite(video.duration) && video.duration > 0 ? video.duration : 0;
+          const adKey = (video.currentSrc || '') + '|' + Math.round(dur);
+
+          if (!wasAdActive || adKey !== activeAdKey) {{
+            if (!wasAdActive) {{
+              savedMuted = Boolean(video.muted);
+              savedPlaybackRate = (video.playbackRate && video.playbackRate > 0 && video.playbackRate <= 4)
+                ? video.playbackRate
+                : 1;
             }}
-            try {{ video.playbackRate = 8; }} catch (_) {{}}
+            wasAdActive = true;
+            activeAdKey = adKey;
+            adStalled = false;
+            lastAdTime = video.currentTime || 0;
+            lastProgressAt = now;
+            adStartedAt = now;
+
+            // Mute at most ONCE when entering the ad so manual unmute is respected.
+            if (!savedMuted && !video.muted) {{
+              try {{
+                video.muted = true;
+                weMutedThisAd = true;
+              }} catch (_) {{}}
+            }}
           }}
-        }} else if (wasAdActive && video) {{
+
+          // Track whether the ad is actually making playback progress.
+          const curTime = video.currentTime || 0;
+          if (Math.abs(curTime - lastAdTime) >= 0.05) {{
+            lastAdTime = curTime;
+            lastProgressAt = now;
+          }}
+
+          // Fail-safe: if an unskippable/SSAI ad stalls (>1.5s) or runs too long (>15s),
+          // stop tampering and restore audio & normal speed so it never feels muted/infinite.
+          if (!adStalled && ((now - lastProgressAt >= 1500) || (now - adStartedAt >= 15000))) {{
+            adStalled = true;
+            restoreVideoState(video);
+          }}
+
+          // Only attempt a safe buffered jump & mild speedup while the ad is healthy.
+          if (!adStalled && video.readyState >= 3 && dur > 0 && dur <= 120) {{
+            const bufEnd = getBufferedEnd(video);
+            if (adKey !== seekAttemptedKey && bufEnd >= dur - 0.25 && curTime < dur - 0.3) {{
+              seekAttemptedKey = adKey;
+              try {{ video.currentTime = Math.max(0, Math.min(bufEnd, dur) - 0.15); }} catch (_) {{}}
+            }} else if (!weChangedRate && video.playbackRate < 4) {{
+              try {{
+                video.playbackRate = 4;
+                weChangedRate = true;
+              }} catch (_) {{}}
+            }}
+          }} else if (!adStalled && weChangedRate) {{
+            try {{ video.playbackRate = savedPlaybackRate || 1; }} catch (_) {{}}
+            weChangedRate = false;
+          }}
+        }} else if (wasAdActive) {{
+          restoreVideoState(video);
           wasAdActive = false;
-          lastSkippedAdSrc = '';
-          try {{ video.muted = savedMuted; }} catch (_) {{}}
-          try {{
-            if (video.playbackRate > 4) video.playbackRate = savedPlaybackRate || 1;
-          }} catch (_) {{}}
+          activeAdKey = '';
+          seekAttemptedKey = '';
+          adStalled = false;
+          lastAdTime = -1;
         }}
 
         // Remove anti-adblock popup dialogs if any
